@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Stop-and-wait trên kênh có mất gói</title>
+<style>
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; line-height: 1.5; color: #1c2430; background: #f5f6f8; max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 16px; }
+  form { background: #fff; border: 1px solid #d5dae1; border-radius: 8px; padding: 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: end; }
+  label { display: grid; gap: 4px; flex: 1 1 180px; }
+  input, select, button { font: inherit; padding: 8px 10px; border: 1px solid #aab3bf; border-radius: 6px; }
+  button { background: #1d5fbf; color: #fff; border-color: #1d5fbf; cursor: pointer; }
+  button:disabled { background: #687485; border-color: #687485; }
+  #error { color: #9b1c1c; }
+  #scroll { overflow-x: auto; background: #fff; border: 1px solid #d5dae1; border-radius: 8px; }
+  svg { display: block; min-width: 720px; width: 100%; }
+  svg text { font-size: 13px; fill: #1c2430; }
+</style>
+</head>
+<body>
+<h1>Stop-and-wait trên kênh có mất gói</h1>
+<form id="form">
+  <label>Nội dung gửi <input id="message" maxlength="60" required value="Xin chao MSSV"></label>
+  <label>Tình huống
+    <select id="scenario">
+      <option value="none">Không mất gói</option>
+      <option value="data">Mất gói DATA thứ 2</option>
+      <option value="ack">Mất ACK thứ 2</option>
+      <option value="random">Mất ngẫu nhiên</option>
+    </select>
+  </label>
+  <label id="lossBox" hidden>Tỉ lệ mất (0 đến 50%) <input id="loss" type="number" min="0" max="50" value="30"></label>
+  <label>Timeout (50 đến 1000 ms) <input id="timeout" type="number" min="50" max="1000" value="300"></label>
+  <button id="go">Gửi</button>
+</form>
+<p id="error" role="alert"></p>
+<p id="summary" role="status"></p>
+<div id="scroll" hidden><svg id="chart" role="img" aria-label="Sơ đồ trao đổi gói tin giữa bên gửi và bên nhận"></svg></div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const LEFT = 90, RIGHT = 390, NOTE = 415, ROW = 44
+const BLUE = '#1d5fbf', GREEN = '#1b7a43', RED = '#b42318'
+
+$('scenario').onchange = () => { $('lossBox').hidden = $('scenario').value !== 'random' }
+
+$('form').onsubmit = async (e) => {
+  e.preventDefault()
+  $('go').disabled = true
+  $('error').textContent = ''
+  $('scroll').hidden = true
+  $('summary').textContent = 'Đang gửi…'
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: $('message').value,
+        scenario: $('scenario').value,
+        loss_percent: Number($('loss').value),
+        timeout_ms: Number($('timeout').value),
+      }),
+    })
+    const r = await res.json()
+    if (!res.ok) throw new Error(typeof r.detail === 'string' ? r.detail : 'Dữ liệu nhập không hợp lệ.')
+    $('summary').textContent =
+      `Bên nhận ghép được "${r.received}" (${r.correct ? 'đúng' : 'SAI'} so với nội dung gửi). ` +
+      `${r.packets} gói, gửi tổng cộng ${r.sent} lần, trong đó ${r.retransmissions} lần gửi lại, mất ${r.time_ms} ms.`
+    draw(r.events)
+  } catch (err) {
+    $('summary').textContent = ''
+    $('error').textContent = err.message
+  } finally {
+    $('go').disabled = false
+  }
+}
+
+function add(tag, attrs, text) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const k in attrs) el.setAttribute(k, attrs[k])
+  if (text !== undefined) el.textContent = text
+  $('chart').append(el)
+}
+
+// Mỗi sự kiện là một hàng, theo thứ tự thời gian từ trên xuống.
+function draw(events) {
+  const height = 50 + events.length * ROW
+  $('chart').replaceChildren()
+  $('chart').setAttribute('viewBox', `0 0 820 ${height}`)
+  add('text', { x: LEFT, y: 22, 'text-anchor': 'middle', 'font-weight': 600 }, 'Bên gửi')
+  add('text', { x: RIGHT, y: 22, 'text-anchor': 'middle', 'font-weight': 600 }, 'Bên nhận')
+  for (const x of [LEFT, RIGHT]) add('line', { x1: x, x2: x, y1: 32, y2: height - 8, stroke: '#7b8694', 'stroke-width': 2 })
+
+  events.forEach((e, i) => {
+    const y = 50 + i * ROW
+    add('text', { x: 8, y: y + 5 }, `${e.t} ms`)
+    if (e.type === 'data') {
+      arrow(LEFT, RIGHT, y, e.lost, BLUE, `DATA ${e.seq} "${e.text}"`)
+      note(y, e.lost ? 'Gói bị mất, bên nhận không biết gì'
+        : e.attempt > 1 ? `Gửi lại gói ${e.packet} (lần ${e.attempt})` : `Gửi gói ${e.packet}, bật đồng hồ`)
+    } else if (e.type === 'ack') {
+      arrow(RIGHT, LEFT, y, e.lost, GREEN, `ACK ${e.seq}`)
+      const dup = e.note === 'DUP' ? 'Bên nhận thấy gói trùng, bỏ đi. ' : ''
+      note(y, dup + (e.lost ? 'ACK bị mất' : e.expected ? 'Nhận ACK, sang gói tiếp' : 'ACK cũ đến muộn, bỏ qua'))
+    } else if (e.type === 'timeout') {
+      add('circle', { cx: LEFT, cy: y, r: 6, fill: RED })
+      add('text', { x: LEFT + 14, y: y + 5, style: `fill:${RED}` }, 'Hết giờ chờ (timeout)')
+      note(y, `Chưa có ACK ${e.seq}, phải gửi lại`)
+    } else {
+      note(y, 'Hoàn tất')
+    }
+  })
+  $('scroll').hidden = false
+}
+
+function note(y, text) { add('text', { x: NOTE, y: y + 5 }, text) }
+
+function arrow(from, to, y, lost, color, label) {
+  const dir = Math.sign(to - from)
+  const end = lost ? (from + to) / 2 : to - dir * 3
+  add('line', { x1: from, x2: end, y1: y, y2: y, stroke: lost ? RED : color, 'stroke-width': 2 })
+  if (lost) add('path', { d: `M${end - 7} ${y - 7}l14 14m0 -14l-14 14`, stroke: RED, 'stroke-width': 3 })
+  else add('path', { d: `M${end} ${y}l${-dir * 10} -5v10z`, fill: color })
+  add('text', { x: from + dir * 12, y: y - 7, 'text-anchor': dir > 0 ? 'start' : 'end' }, label)
+}
+</script>
+</body>
+</html>
