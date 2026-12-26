@@ -1,7 +1,7 @@
 """BÊN NHẬN: nghe UDP, kiểm tra số thứ tự, trả ACK.
 
 Dạng gói tin (chữ thường để dễ đọc trong Wireshark):
-    DATA|0|Xin     gói dữ liệu, số thứ tự 0, nội dung "Xin"
+    DATA|0|Ngoc    gói dữ liệu, số thứ tự 0, nội dung "Ngoc"
     ACK|0|NEW      đã nhận gói 0 (NEW: gói mới, DUP: gói trùng)
     END            bên gửi báo hết, xin lại toàn bộ nội dung
     TEXT|...       nội dung bên nhận đã ghép được

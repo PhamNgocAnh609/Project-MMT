@@ -17,7 +17,7 @@ Hãy hình dung bạn đọc số điện thoại cho bạn bè qua đường d�
 
 ## 3. Vì sao cần số thứ tự?
 
-Giả sử gói tới nơi nhưng **ACK bị mất**. Bên gửi không biết, nên gửi lại. Bên nhận có hai bản giống nhau. Không có số thứ tự, nó sẽ ghép cả hai: "Xin chaochao". Có số thứ tự, nó thấy đang chờ gói 0 mà lại nhận gói 1, nên biết là gói trùng và bỏ đi.
+Giả sử gói tới nơi nhưng **ACK bị mất**. Bên gửi không biết, nên gửi lại. Bên nhận có hai bản giống nhau. Không có số thứ tự, nó sẽ ghép cả hai: "Ngoc Anh Anh". Có số thứ tự, nó thấy đang chờ gói 0 mà lại nhận gói 1, nên biết là gói trùng và bỏ đi.
 
 Bên nhận **vẫn phải gửi ACK cho gói trùng**. Nếu im lặng, bên gửi sẽ gửi lại mãi.
 
