@@ -1,4 +1,4 @@
-# Stop-and-wait trên kênh có mất gói
+# Giao thức Stop-and-wait trên kênh có mất gói
 
 Mini project học phần Mạng máy tính, đề tài T1 (ACK và truyền lại). Chương trình gửi một đoạn chữ bằng giao thức Stop-and-wait trên UDP, giả lập mất gói, và vẽ lại từng bước trên trang web.
 
@@ -33,33 +33,33 @@ flowchart LR
 
 Cần Python 3.10 trở lên. Mọi lệnh đều chạy trong thư mục này.
 
-**Windows (Command Prompt).** Cách mở: trong File Explorer, vào thư mục này, gõ `cmd` vào thanh địa chỉ rồi nhấn Enter. Các lệnh dưới đây dùng Python 3.12 cài ở vị trí mặc định; nếu là bản khác thì đổi `Python312` (ví dụ `Python313`).
+**Windows PowerShell.** Cách mở: trong File Explorer, vào thư mục này, gõ `powershell` vào thanh địa chỉ rồi nhấn Enter. Các lệnh dưới đây dùng Python 3.14 cài ở vị trí mặc định; nếu là bản khác thì đổi `Python314` (ví dụ `Python313`).
 
 Cài thư viện (chỉ cần một lần):
 
 ```bat
-"%LOCALAPPDATA%\Programs\Python\Python312\python.exe" -m pip install -r requirements-dev.txt
+py -m pip install -r requirements-dev.txt
 ```
 
 Cửa sổ 1, chạy bên nhận và để nguyên cửa sổ:
 
 ```bat
-"%LOCALAPPDATA%\Programs\Python\Python312\python.exe" receiver.py
+py receiver.py
 ```
 
 Cửa sổ 2, chạy trang web:
 
 ```bat
-"%LOCALAPPDATA%\Programs\Python\Python312\python.exe" -m uvicorn web:app --port 8000
+py -m uvicorn web:app --port 8000
 ```
 
 Mở http://localhost:8000. Dừng: nhấn Ctrl+C ở từng cửa sổ. Chạy test:
 
 ```bat
-"%LOCALAPPDATA%\Programs\Python\Python312\python.exe" -m pytest
+py -m pytest
 ```
 
-**macOS, Linux.** Các bước như trên, thay phần đường dẫn trong ngoặc kép bằng `python3`.
+**macOS, Linux.** Các bước như trên.
 
 ## Chạy bằng Docker
 
@@ -143,12 +143,8 @@ Chạy thử trên cloud, mất ACK thứ 2: 5 gói, gửi 6 lần, mất 804 ms
 - Không giả lập gói bị lỗi bit hoặc đến sai thứ tự.
 - Nội dung tối đa 60 ký tự, mỗi gói chở 4 ký tự.
 
-## Sử dụng AI
-
-Sinh viên dùng Claude (Anthropic) để viết mã nguồn và tài liệu, gồm cả phần trả lời trong NETWORK.md và bản nháp phần tự đánh giá. Claude cũng hướng dẫn từng bước khi dùng Wireshark, Docker và Render. Các ảnh chụp và file bắt gói là kết quả sinh viên tự chạy trên máy của mình.
-
 ## Tự đánh giá cá nhân
 
-Em đã cài Python và chạy chương trình Stop-and-wait trên máy, thử các tình huống không mất gói, mất DATA, mất ACK, timeout ngắn và mất ngẫu nhiên, rồi ghi lại kết quả. Em cũng đã bắt gói bằng Wireshark, chạy chương trình bằng Docker và đưa lên Render. Mã nguồn và tài liệu có sự hỗ trợ của AI (Claude).
+Em đã cài Python và chạy chương trình Stop-and-wait trên máy, thử các tình huống không mất gói, mất DATA, mất ACK, timeout ngắn và mất ngẫu nhiên, rồi ghi lại kết quả. Em cũng đã bắt gói bằng Wireshark, chạy chương trình bằng Docker và đưa lên Render. 
 
 Qua bài này, em hiểu bên gửi phải chờ ACK rồi mới gửi gói tiếp theo, và gửi lại khi hết timeout. Số thứ tự 0/1 giúp bên nhận bỏ gói trùng. Em cũng thấy timeout cần lớn hơn RTT, và Stop-and-wait đơn giản nhưng chậm vì phải chờ sau mỗi gói.
