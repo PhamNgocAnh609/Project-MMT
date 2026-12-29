@@ -125,7 +125,9 @@ Lần triển khai đầu tiên thành công ngày 26/12/2026. Log cho thấy Re
 
 ![Triển khai thành công trên Render](docs/cloud-deploy.png)
 
-Để thử, mở trang web, chọn **Mất ACK thứ 2**, timeout 300 rồi nhấn **Gửi**. Kết quả đúng là 5 gói, gửi 6 lần, nội dung nhận được không đổi.
+Chạy thử trên cloud, mất ACK thứ 2: 5 gói, gửi 6 lần, mất 809 ms, nội dung nhận được vẫn đúng.
+
+![Trang web chạy trên Render](docs/cloud-web.png)
 
 **Giới hạn**
 
