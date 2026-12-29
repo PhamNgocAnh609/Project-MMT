@@ -1,10 +1,11 @@
 name: stop-and-wait              # mạng Docker sẽ tên là stop-and-wait_default
 
 services:
-  receiver:                      # bên nhận: chỉ nghe UDP 9000 trong mạng Docker
+  receiver:                      # bên nhận: chỉ nghe TCP 9000 trong mạng Docker
     build: .
     command: python receiver.py
     environment:
+      RECEIVER_BIND: 0.0.0.0     # cho container sender kết nối tới
       ACK_DELAY_MS: ${ACK_DELAY_MS:-100}
     restart: unless-stopped
 

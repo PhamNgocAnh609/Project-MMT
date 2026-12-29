@@ -16,7 +16,8 @@ app = FastAPI(title="Stop-and-wait")
 
 
 class RunRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=60)
+    # Không cho xuống dòng, vì đó là ký tự kết thúc gói.
+    message: str = Field(min_length=1, max_length=60, pattern=r"^[^\n]+$")
     timeout_ms: int = Field(300, ge=50, le=1000)
     scenario: Literal["none", "data", "ack", "random"] = "none"
     loss_percent: int = Field(30, ge=0, le=50)
@@ -41,6 +42,8 @@ def run(req: RunRequest):
         raise HTTPException(503, "Không tìm thấy bên nhận. Container receiver đã chạy chưa?")
     except TimeoutError as e:  # gồm cả socket.timeout
         raise HTTPException(504, f"Bên nhận không trả lời. {e}")
+    except ConnectionError:    # chưa bật receiver, hoặc receiver vừa tắt
+        raise HTTPException(503, "Không kết nối được với bên nhận. Bạn đã chạy receiver.py chưa?")
     sent = sum(e["type"] == "data" for e in events)
     packets = max(e.get("packet", 0) for e in events)
     return {

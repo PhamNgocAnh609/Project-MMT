@@ -1,6 +1,6 @@
-# Giao thức Stop-and-wait trên kênh có mất gói
+# Giao thức Stop-and-wait trên TCP, kênh có mất gói
 
-Mini project học phần Mạng máy tính, đề tài T1 (ACK và truyền lại). Chương trình gửi một đoạn chữ bằng giao thức Stop-and-wait trên UDP, giả lập mất gói, và vẽ lại từng bước trên trang web.
+Mini project học phần Mạng máy tính, đề tài T1 (ACK và truyền lại). Chương trình gửi một đoạn chữ bằng giao thức Stop-and-wait qua một kết nối TCP, giả lập mất gói, và vẽ lại từng bước trên trang web.
 
 ![Tình huống mất gói DATA, bên gửi hết giờ chờ rồi gửi lại](docs/mat-data.png)
 
@@ -18,9 +18,13 @@ Mini project học phần Mạng máy tính, đề tài T1 (ACK và truyền l�
 ```mermaid
 flowchart LR
   B[Trình duyệt] -- "HTTP, TCP 8000" --> S["sender: trang web + bên gửi"]
-  S -- "DATA, UDP 9000" --> R["receiver: bên nhận"]
-  R -- "ACK, UDP" --> S
+  S -- "DATA, TCP 9000" --> R["receiver: bên nhận"]
+  R -- "ACK, TCP" --> S
 ```
+
+Mỗi lần nhấn **Gửi**, bên gửi mở một kết nối TCP tới bên nhận, gửi hết các gói rồi đóng kết nối. TCP là luồng byte, không giữ ranh giới giữa các gói, nên mỗi gói của bài kết thúc bằng ký tự xuống dòng.
+
+ACK, timeout, truyền lại và số thứ tự 0/1 trong hình vẽ là của Stop-and-wait, do chương trình cài đặt ở tầng ứng dụng. TCP bên dưới cũng có ACK và truyền lại riêng, do hệ điều hành xử lý.
 
 | File | Việc |
 |---|---|
@@ -29,37 +33,47 @@ flowchart LR
 | `web.py` | Máy chủ web, nhận yêu cầu từ trang và gọi bên gửi |
 | `index.html` | Giao diện và hình vẽ |
 
+## Danh sách API
+
+| Phương thức, đường dẫn | Việc | Trả về |
+|---|---|---|
+| `GET /` | Mở trang web | `index.html` |
+| `GET /health` | Kiểm tra trang web còn chạy | `{"status": "ok"}` |
+| `POST /api/run` | Gửi nội dung bằng Stop-and-wait | Nhật ký từng bước, nội dung nhận được, số lần gửi, thời gian |
+
+`POST /api/run` nhận JSON gồm `message` (1 đến 60 ký tự), `scenario` (`none`, `data`, `ack`, `random`), `timeout_ms` (50 đến 1000) và `loss_percent` (0 đến 50). Mã lỗi: 422 khi dữ liệu nhập sai, 503 khi không kết nối được với bên nhận, 504 khi bên nhận không trả lời. Tài liệu API tự sinh của FastAPI nằm ở `/docs`.
+
 ## Chạy bằng Python
 
 Cần Python 3.10 trở lên. Mọi lệnh đều chạy trong thư mục này.
 
-**Windows PowerShell.** Cách mở: trong File Explorer, vào thư mục này, gõ `powershell` vào thanh địa chỉ rồi nhấn Enter. Các lệnh dưới đây dùng Python 3.14 cài ở vị trí mặc định; nếu là bản khác thì đổi `Python314` (ví dụ `Python313`).
+**Windows PowerShell.** Cách mở: trong File Explorer, vào thư mục này, gõ `powershell` vào thanh địa chỉ rồi nhấn Enter. Lệnh `py` có sẵn khi cài Python trên Windows.
 
 Cài thư viện (chỉ cần một lần):
 
-```bat
+```powershell
 py -m pip install -r requirements-dev.txt
 ```
 
 Cửa sổ 1, chạy bên nhận và để nguyên cửa sổ:
 
-```bat
+```powershell
 py receiver.py
 ```
 
 Cửa sổ 2, chạy trang web:
 
-```bat
+```powershell
 py -m uvicorn web:app --port 8000
 ```
 
 Mở http://localhost:8000. Dừng: nhấn Ctrl+C ở từng cửa sổ. Chạy test:
 
-```bat
+```powershell
 py -m pytest
 ```
 
-**macOS, Linux.** Các bước như trên.
+**macOS, Linux.** Các bước như trên, thay `py` bằng `python3`.
 
 ## Chạy bằng Docker
 
@@ -71,11 +85,11 @@ docker compose up --build
 
 Mở http://localhost:8080. Dừng: Ctrl+C rồi `docker compose down`. Xem log bên nhận: `docker compose logs -f receiver`.
 
-Đã chạy thử bằng Docker Desktop trên máy Windows của sinh viên. Lần chạy dưới đây không mất gói: 5 gói, gửi 5 lần, mất 532 ms, gần bằng khi chạy bằng Python (531 ms). Các ảnh ở câu 1 đến 9 trong NETWORK.md lấy từ cách chạy bằng Python.
+Ảnh dưới là lúc khởi động hai container bằng Docker Desktop trên máy Windows của sinh viên, chụp ngày 26/12 trước khi đổi kết nối sang TCP. Cách chạy và tên container không đổi.
 
 ![Hai container đã khởi động](docs/docker-up.png)
 
-![Trang web chạy bằng Docker ở cổng 8080](docs/docker-web.png)
+Số đo ở câu 1 đến 9 trong NETWORK.md lấy từ cách chạy bằng Python.
 
 ## Triển khai lên cloud (Render)
 
@@ -87,8 +101,8 @@ flowchart LR
   B[Trình duyệt] -- "HTTPS, TCP 443" --> P["Proxy của Render"]
   P -- "HTTP, cổng PORT" --> S
   subgraph C["Một container trên Render"]
-    S["web + bên gửi"] -- "DATA, UDP 9000 qua 127.0.0.1" --> R["bên nhận"]
-    R -- "ACK, UDP" --> S
+    S["web + bên gửi"] -- "DATA, TCP 9000 qua 127.0.0.1" --> R["bên nhận"]
+    R -- "ACK, TCP" --> S
   end
   G["GitHub: Dockerfile"] -. "Render tải code về để build" .-> C
 ```
@@ -111,15 +125,13 @@ Lần triển khai đầu tiên thành công ngày 26/12/2026. Log cho thấy Re
 
 ![Triển khai thành công trên Render](docs/cloud-deploy.png)
 
-Chạy thử trên cloud, mất ACK thứ 2: 5 gói, gửi 6 lần, mất 804 ms, nội dung nhận được vẫn đúng.
-
-![Trang web chạy trên Render](docs/cloud-web.png)
+Để thử, mở trang web, chọn **Mất ACK thứ 2**, timeout 300 rồi nhấn **Gửi**. Kết quả đúng là 5 gói, gửi 6 lần, nội dung nhận được không đổi.
 
 **Giới hạn**
 
 - Dịch vụ ngủ sau 15 phút không có ai truy cập. Lần mở tiếp theo phải chờ container khởi động: đo được 13,8 giây (câu 15 trong NETWORK.md), còn Render cho biết có thể tới khoảng một phút. Vì vậy cần mở trước khi demo.
 - Gói miễn phí có 750 giờ chạy mỗi tháng.
-- Trên cloud, gói UDP chỉ đi trong một container. Việc mất gói và độ trễ 100 ms vẫn là giả lập, không phải mạng Internet thật.
+- Trên cloud, kết nối TCP giữa bên gửi và bên nhận chỉ đi trong một container. Việc mất gói và độ trễ 100 ms vẫn là giả lập, không phải mạng Internet thật.
 - `/health` chỉ cho biết trang web còn chạy, không kiểm tra bên nhận.
 
 **Cập nhật.** Sau khi đổi code trên GitHub, nếu Render không tự triển khai lại thì vào dịch vụ, chọn **Manual Deploy > Deploy latest commit**.
@@ -138,10 +150,18 @@ Chạy thử trên cloud, mất ACK thứ 2: 5 gói, gửi 6 lần, mất 804 ms
 
 ## Giới hạn
 
-- Việc mất gói do chương trình giả lập ở phía bên gửi, không phải mạng thật làm mất.
+- Việc mất gói do chương trình giả lập ở phía bên gửi, không phải mạng thật làm mất. Nếu mạng thật làm mất gói thì TCP bên dưới tự gửi lại trước khi chương trình thấy.
+- TCP thật gửi nhiều gói theo cửa sổ trượt. Stop-and-wait tương ứng với trường hợp cửa sổ chỉ có một gói.
+- Không dùng NACK. Bên gửi chỉ dựa vào ACK và timeout.
 - Độ trễ khoảng 100 ms cũng là giả lập (biến `ACK_DELAY_MS`).
 - Không giả lập gói bị lỗi bit hoặc đến sai thứ tự.
 - Nội dung tối đa 60 ký tự, mỗi gói chở 4 ký tự.
+
+## Hướng cải tiến
+
+- Tự tính timeout từ RTT đo được, giống cách TCP làm.
+- Cài đặt Go-Back-N và Selective Repeat để so sánh hiệu suất với Stop-and-wait.
+- Thêm mã kiểm tra (checksum) và giả lập gói bị lỗi bit.
 
 ## Tự đánh giá cá nhân
 

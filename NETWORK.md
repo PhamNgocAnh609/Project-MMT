@@ -1,11 +1,11 @@
 # Câu hỏi mạng
 
-Số liệu trong bài lấy từ các lần chạy trên một máy Windows (xem [README](README.md)): câu 1 đến 9 chạy bằng Python, câu 10 đến 12 chạy bằng Docker, câu 13 đến 15 dùng bản trên cloud. Nội dung gửi là "Ngoc Anh 20233270", chia thành 5 gói, mỗi gói tối đa 4 ký tự: "Ngoc", " Anh", " 202", "3327", "0".
+Số liệu trong bài lấy từ các lần chạy trên một máy Windows (xem [README](README.md)): câu 1 đến 9 chạy bằng Python, câu 10 đến 12 chạy bằng Docker, câu 13 đến 15 dùng bản trên cloud. Ảnh ở câu 10 đến 15 chụp ngày 26/12, trước khi đổi kết nối giữa bên gửi và bên nhận sang TCP. Mạng Docker, tên miền và HTTPS không bị ảnh hưởng bởi thay đổi này. Nội dung gửi là "Ngoc Anh 20233270", chia thành 5 gói, mỗi gói tối đa 4 ký tự: "Ngoc", " Anh", " 202", "3327", "0".
 
-## 1. Ứng dụng dùng TCP và UDP ở đâu?
+## 1. Ứng dụng dùng TCP ở đâu?
 
-```bat
-C:\Windows\System32\netstat.exe -ano | C:\Windows\System32\findstr.exe ":8000 :9000"
+```powershell
+netstat -ano | findstr ":8000 :9000"
 ```
 
 ![Kết quả netstat](docs/netstat.png)
@@ -13,36 +13,47 @@ C:\Windows\System32\netstat.exe -ano | C:\Windows\System32\findstr.exe ":8000 :9
 | Kết nối | Giao thức | Cổng |
 |---|---|---|
 | Trình duyệt tới trang web | HTTP trên TCP | 8000 |
-| Bên gửi tới bên nhận | UDP | 9000 |
+| Bên gửi tới bên nhận | Stop-and-wait trên TCP | 9000 |
 
-- Trang web cần đến nơi đầy đủ và đúng thứ tự. TCP đã lo việc đó.
-- Phần Stop-and-wait dùng UDP vì UDP không có ACK và không truyền lại. Chương trình phải tự làm hai việc này, và đó là nội dung của đề tài.
-- Cổng TCP có trạng thái LISTENING vì TCP phải thiết lập kết nối. Cổng UDP không có trạng thái vì UDP không có kết nối.
+- Cả hai cổng đều ở trạng thái LISTENING, tức là đang chờ kết nối. TCP phải bắt tay ba bước rồi mới gửi dữ liệu.
+- Mỗi lần nhấn Gửi là một kết nối TCP mới tới cổng 9000, gửi xong thì đóng.
+- Dòng `127.0.0.1:60788` tới `127.0.0.1:9000` ở trạng thái TIME_WAIT là kết nối của lần Gửi vừa xong. Bên gửi chủ động đóng trước, nên phía nó chờ thêm một lúc rồi mới xoá hẳn kết nối.
+- Cặp cổng 60787 và 8000 là kết nối giữa trình duyệt và trang web. Trang web đã đóng phía của mình (FIN_WAIT_2), còn trình duyệt chưa đóng (CLOSE_WAIT).
+
+Có hai lớp ACK, cần phân biệt:
+
+| | ACK của TCP | ACK của Stop-and-wait trong bài |
+|---|---|---|
+| Nơi xử lý | Hệ điều hành | Chương trình (`sender.py`, `receiver.py`) |
+| Đánh số | Theo byte | Theo gói, 0 hoặc 1 |
+| Gửi trước khi phải chờ | Nhiều gói, theo cửa sổ trượt | Một gói |
+| Timeout | RTO, tự tính từ RTT đo được | Người dùng nhập |
+| Đơn vị truyền | Segment | Gói DATA, mỗi gói nằm trong một segment |
 
 ## 2. Khi không mất gói
 
 ![Không mất gói](docs/khong-mat.png)
 
 - Mỗi gói chỉ được gửi sau khi có ACK của gói trước. Số thứ tự luân phiên 0, 1, 0, 1, 0.
-- Gửi 5 gói, 5 lần, không gửi lại lần nào, tổng cộng 531 ms.
-- RTT đo được ở gói đầu là 110 ms, tính từ lúc gửi DATA 0 (0 ms) tới lúc nhận ACK 0 (110 ms). Phần lớn là 100 ms trễ do chương trình giả lập.
+- Gửi 5 gói, 5 lần, không gửi lại lần nào, tổng cộng 555 ms.
+- RTT đo được ở gói đầu là 105 ms, tính từ lúc gửi DATA 0 (0 ms) tới lúc nhận ACK 0. Các gói sau khoảng 112 ms. Phần lớn là 100 ms trễ do chương trình giả lập.
 - Tổng thời gian gần bằng 5 lần RTT, vì bên gửi phải chờ một RTT cho mỗi gói.
 
 ## 3. Khi mất gói DATA
 
 ![Mất gói DATA thứ 2](docs/mat-data.png)
 
-- DATA 1 " Anh" gửi lúc 94 ms nhưng bị mất. Bên nhận không biết gì nên không trả ACK.
-- Lúc 407 ms, sau khoảng 300 ms chờ, bên gửi hết giờ và gửi lại đúng gói đó. ACK 1 về lúc 500 ms.
-- Tổng cộng 6 lần gửi cho 5 gói, mất 844 ms. So với khi không mất gói, chậm hơn 313 ms, gần bằng một lần timeout.
+- DATA 1 " Anh" gửi lúc 111 ms nhưng bị mất. Bên nhận không biết gì nên không trả ACK.
+- Lúc 416 ms, sau khoảng 300 ms chờ, bên gửi hết giờ và gửi lại đúng gói đó. ACK 1 về lúc 529 ms.
+- Tổng cộng 6 lần gửi cho 5 gói, mất 866 ms. So với khi không mất gói, chậm hơn 311 ms, gần bằng một lần timeout.
 - Nội dung nhận được vẫn đúng.
 
 ## 4. Khi mất ACK
 
 ![Mất ACK thứ 2](docs/mat-ack.png)
 
-- Bên nhận đã nhận DATA 1 " Anh", nhưng ACK 1 bị mất lúc 219 ms. Lúc 407 ms bên gửi hết giờ và gửi lại. ACK 1 về lúc 516 ms.
-- Tổng cộng 6 lần gửi cho 5 gói, mất 829 ms, gần giống khi mất DATA (844 ms).
+- Bên nhận đã nhận DATA 1 " Anh", nhưng ACK 1 bị mất lúc 226 ms. Lúc 419 ms bên gửi hết giờ và gửi lại. ACK 1 về lúc 531 ms.
+- Tổng cộng 6 lần gửi cho 5 gói, mất 869 ms, gần giống khi mất DATA (866 ms).
 - Bên gửi không phân biệt được mất DATA với mất ACK, vì cả hai đều chỉ là hết giờ. Nó gửi lại.
 - Bên nhận đang chờ số 0 mà lại nhận số 1, nên biết đây là gói trùng và bỏ nội dung đi. Nếu không có số thứ tự, nó sẽ ghép thành "Ngoc Anh Anh".
 - Bên nhận vẫn gửi ACK cho gói trùng. Nếu không, bên gửi sẽ gửi lại mãi.
@@ -55,77 +66,81 @@ Chọn "Không mất gói", đặt timeout 60 ms.
 
 | Timeout | Số lần gửi lại | Tổng thời gian |
 |---|---|---|
-| 300 ms | 0 | 531 ms |
-| 60 ms | 5 | 531 ms |
+| 300 ms | 0 | 555 ms |
+| 60 ms | 5 | 545 ms |
 
-- RTT khoảng 110 ms, lớn hơn 60 ms. Bên gửi hết giờ khi ACK còn đang trên đường về, nên gửi lại dù không có gói nào mất.
+- RTT khoảng 105 ms, lớn hơn 60 ms. Bên gửi hết giờ khi ACK còn đang trên đường về, nên gửi lại dù không có gói nào mất.
 - Nội dung vẫn đúng nhờ số thứ tự, nhưng phải gửi 10 lần cho 5 gói, gấp đôi mức cần thiết.
-- Tổng thời gian vẫn là 531 ms, vì ACK của lần gửi đầu vẫn về sau khoảng một RTT. Gửi lại sớm không làm nhanh hơn, chỉ phí đường truyền.
-- ACK 0 về lúc 172 ms là ACK cũ của gói trùng. Bên gửi đang chờ ACK 1 nên bỏ qua.
+- Tổng thời gian gần như không đổi, vì ACK của lần gửi đầu vẫn về sau khoảng một RTT. Gửi lại sớm không làm nhanh hơn, chỉ phí đường truyền.
+- Các dòng "ACK cũ đến muộn" là ACK của gói trùng. Bên gửi đang chờ số khác nên bỏ qua.
 - Vì vậy timeout nên lớn hơn RTT một chút.
 
 ## 6. Khi mất gói ngẫu nhiên
 
 ![Mất ngẫu nhiên 30%](docs/mat-ngau-nhien.png)
 
-Kết quả đo: tỉ lệ mất 30%, 5 gói, gửi tổng cộng 9 lần (4 lần gửi lại), mất 1765 ms. Có 2 gói DATA và 2 ACK bị mất. Trung bình 9/5 = 1,8 lần gửi mỗi gói.
+Kết quả đo: tỉ lệ mất đặt là 30%, 5 gói, gửi tổng cộng 10 lần (5 lần gửi lại), mất 2093 ms. Có 4 gói DATA và 1 ACK bị mất. Trung bình 10/5 = 2,0 lần gửi mỗi gói.
 
 - Một lần gửi chỉ thành công khi cả DATA và ACK đều không mất, xác suất là (1 − p)².
-- Vì vậy trung bình mỗi gói cần 1/(1 − p)² lần gửi. Với p = 30%, giá trị này là 1/0,49 ≈ 2,04.
-- Số đo 1,8 khá gần 2,04 nhưng không bằng, vì một lần chạy chỉ có 5 gói nên kết quả phụ thuộc nhiều vào may rủi.
+- Số lần gửi lại tuân theo phân bố hình học, nên trung bình mỗi gói cần 1/(1 − p)² lần gửi. Với p = 30%, giá trị này là 1/0,49 ≈ 2,04.
+- Số đo 2,0 rất gần 2,04. Tuy vậy một lần chạy chỉ có 5 gói, nên chạy lại có thể ra số khác nhiều.
 
 ## 7. Hiệu suất của Stop-and-wait
 
-Công thức: U = (L/R) / (RTT + L/R). Ví dụ gói L = 1000 byte, đường truyền R = 100 Mb/s, RTT = 110 ms như đo ở câu 2:
+Công thức: U = (L/R) / (RTT + L/R). Ví dụ gói L = 1000 byte, đường truyền R = 100 Mb/s, RTT = 110 ms, gần với số đo ở câu 2:
 
 - L/R = 8000 / 100 000 000 giây = 0,08 ms
 - U = 0,08 / (110 + 0,08) ≈ 0,073%
+- Ở công thức này RTT chưa gồm thời gian đẩy gói L/R. Nếu tính RTT từ lúc bắt đầu gửi tới lúc nhận xong ACK thì U = (L/R) / RTT. Hai cách cho kết quả gần như nhau vì L/R rất nhỏ.
 
-Bên gửi gần như chỉ ngồi chờ. Go-Back-N và Selective Repeat khắc phục bằng cách gửi N gói liên tiếp trước khi chờ, nên hiệu suất tăng khoảng N lần cho tới khi đầy đường truyền.
+Bên gửi gần như chỉ ngồi chờ. Vì vậy TCP thật dùng cửa sổ trượt: gửi nhiều gói rồi mới chờ ACK. Go-Back-N và Selective Repeat cũng gửi N gói liên tiếp trước khi chờ, nên hiệu suất tăng khoảng N lần cho tới khi đầy đường truyền.
 
-## 8. Trong Wireshark, một gói của bài gồm những phần nào?
+## 8. Trong Wireshark, một lần gửi trông thế nào?
 
 **Cách bắt gói**
 
 1. Bật `receiver.py` và trang web bằng Python như README.
-2. Mở Wireshark, gõ `udp port 9000` vào ô lọc bắt gói (capture filter).
+2. Mở Wireshark, gõ `tcp port 9000` vào ô lọc bắt gói (capture filter).
 3. Nhấp đúp vào **Adapter for loopback traffic capture**.
 4. Trên http://localhost:8000 chọn **Mất ACK thứ 2**, timeout 300, nhấn **Gửi** đúng một lần.
-5. Nhấn nút vuông đỏ để dừng. Danh sách nên có 14 gói: 6 DATA, 6 ACK, 1 END, 1 TEXT.
+5. Nhấn nút vuông đỏ để dừng.
 6. **File > Save As**, lưu tên `week2.pcapng`.
 
-![Chi tiết gói 14, gói TEXT](docs/wireshark-goi.png)
+![Danh sách gói khi mất ACK thứ 2](docs/wireshark-mat-ack.png)
 
-File bắt gói: [network/week2.pcapng](network/week2.pcapng). MSSV 20233270 nằm trong nội dung gói TEXT.
+File bắt gói: [network/week2.pcapng](network/week2.pcapng), tổng cộng 35 gói.
 
-| Lớp | Phần đầu gói | Giá trị |
-|---|---|---|
-| Mạng | IPv4 | 127.0.0.1 tới 127.0.0.1 |
-| Giao vận | UDP, 8 byte | cổng nguồn 9000, cổng đích 52591, Length 30 |
-| Ứng dụng | nội dung | `TEXT\|Ngoc Anh 20233270`, 22 byte |
+| Giai đoạn | Thấy trong Wireshark |
+|---|---|
+| Thiết lập kết nối | SYN, SYN-ACK, ACK: bắt tay ba bước |
+| Trao đổi dữ liệu | 14 gói có `Len` lớn hơn 0: 6 DATA, 6 ACK của bài, 1 END, 1 TEXT |
+| ACK của TCP | Các gói `[ACK]` có `Len=0`, do hệ điều hành tự gửi |
+| Đóng kết nối | FIN ở cả hai chiều |
 
-- Trường Length của UDP tính cả 8 byte phần đầu, nên bằng 8 + 22 = 30. Trong ảnh, đó là hai byte `00 1e` ở dòng `0010`.
-- Bên nhận luôn dùng cổng 9000. Cổng của bên gửi do hệ điều hành chọn tạm, nên mỗi lần chạy một khác.
+- Lọc `tcp.len > 0` để chỉ xem 14 gói chở dữ liệu của bài.
+- Bên nhận luôn dùng cổng 9000. Cổng của bên gửi (57678) do hệ điều hành chọn tạm, nên mỗi lần chạy một khác.
+- `Seq` và `Ack` của TCP đếm theo byte. Ví dụ gói `DATA|0|"Ngoc"` dài 14 byte, tính cả ký tự xuống dòng, nên `Ack` của TCP tăng từ 1 lên 15. Số 0 và 1 trong `DATA|0`, `ACK|0` là của chương trình, nằm trong nội dung.
+- Gói 28 là gói END. Wireshark đoán nhầm nội dung của nó là giao thức TPKT nên ghi "Continuation". Đây vẫn là gói TCP của bài, xem ở câu 9 sẽ thấy chữ `END`.
 - Đây là loopback: gói không ra khỏi máy, nên không có địa chỉ MAC như trên Wi-Fi.
-- UDP không có số thứ tự và không có ACK. Chữ `DATA|1` và `ACK|1` là do chương trình tự ghi vào nội dung.
 
 ## 9. Mất ACK trông thế nào trong Wireshark?
 
-![Danh sách 14 gói trong Wireshark khi mất ACK thứ 2](docs/wireshark-mat-ack.png)
+Nhấp phải một gói, chọn **Follow > TCP Stream** để xem toàn bộ nội dung đã trao đổi:
+
+![Nội dung kết nối TCP khi mất ACK thứ 2](docs/wireshark-goi.png)
 
 | Số gói | Nội dung | Thời điểm |
 |---|---|---|
-| 3 | `DATA\|1\| Anh` lần 1 | 106 ms |
-| 4 | `ACK\|1\|NEW` | 207 ms |
-| 5 | `DATA\|1\| Anh` lần 2 | 403 ms |
-| 6 | `ACK\|1\|DUP` | 516 ms |
+| 8 | `DATA\|1\|" Anh"` lần 1 | 109 ms |
+| 10 | `ACK\|1\|NEW` | 221 ms |
+| 12 | `DATA\|1\|" Anh"` lần 2 | 414 ms |
+| 14 | `ACK\|1\|DUP` | 526 ms |
 
-- Hai lần gửi `DATA|1` cách nhau khoảng 296 ms, gần bằng timeout 300 ms.
-- Wireshark vẫn thấy `ACK|1|NEW` (gói 4), dù tình huống đang chọn là mất ACK này. Lý do: việc mất gói là giả lập. ACK đã về tới máy, nhưng bên gửi cố ý bỏ qua.
+- Hai lần gửi `DATA|1` cách nhau khoảng 305 ms, gần bằng timeout 300 ms.
+- Wireshark không ghi "TCP Retransmission" ở lần gửi thứ hai, vì đây là lần gửi lại của Stop-and-wait trong chương trình. Với TCP, nó là dữ liệu mới, có `Seq` mới.
+- Wireshark vẫn thấy `ACK|1|NEW`, dù tình huống đang chọn là mất ACK này. Lý do: việc mất gói là giả lập. ACK đã về tới máy, nhưng bên gửi cố ý bỏ qua.
 - Khi chọn "Mất gói DATA", gói bị mất không hề xuất hiện trong Wireshark, vì chương trình không gửi nó ra.
-- Cột Delta của gói 5 chỉ là 196 ms vì tính từ gói 4 (ACK), không phải từ lần gửi trước.
-- Bắt tay TCP không xuất hiện ở đây, vì UDP gửi ngay mà không thiết lập kết nối.
-
+- MSSV 20233270 nằm trong nội dung gói TEXT ở cuối.
 
 ## 10. Hai container nằm trên mạng nào?
 
@@ -191,8 +206,8 @@ docker compose ps
 
 ![Kết quả docker compose ps](docs/docker-ps.png)
 
-- Phần `0.0.0.0:8080->8000/tcp` của sender là port forwarding: Docker chuyển kết nối tới cổng 8080 của máy vào cổng 8000 của container. Ý tưởng giống bảng NAT/PAT trên router.
-- Receiver không có dòng nào như vậy, nên UDP 9000 chỉ dùng được bên trong mạng Docker. Chỉ mở cổng thật sự cần.
+- Phần `0.0.0.0:8080->8000/tcp` của sender là port forwarding: Docker chuyển kết nối tới cổng 8080 của máy vào cổng 8000 của container. Ý tưởng giống NPAT trên router: dựa vào số cổng để biết chuyển gói vào máy nào bên trong.
+- Receiver không có dòng nào như vậy, nên cổng TCP 9000 chỉ dùng được bên trong mạng Docker. Chỉ mở cổng thật sự cần.
 - Chữ `healthy` của sender nghĩa là Docker gọi `/health` trong container và nhận được trả lời.
 - Trong container, web phải nghe ở `0.0.0.0`. Nếu nghe ở `127.0.0.1` thì nó chỉ nhận kết nối từ chính container, và port forwarding sẽ không vào được.
 
@@ -249,7 +264,7 @@ File bắt gói: [network/week3.pcapng](network/week3.pcapng).
 ![Chứng chỉ của trang trên cloud](docs/cloud-chung-chi.png)
 
 - Người nghe lén vẫn thấy IP, tên miền, thời điểm và dung lượng, nhưng không đọc được đường dẫn `/health` và nội dung trả lời.
-- So với `week2.pcapng`: gói UDP của chương trình không mã hoá, nên đọc được nguyên chữ "Ngoc Anh 20233270".
+- So với `week2.pcapng`: kết nối TCP giữa bên gửi và bên nhận không mã hoá, nên đọc được nguyên chữ "Ngoc Anh 20233270".
 
 ## 15. Khởi động nguội (cold start) làm chậm ở đâu?
 
