@@ -1,6 +1,7 @@
 """Chạy: python -m pytest"""
 import socket
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,9 +15,8 @@ MSG = "Xin chào các bạn"  # 16 ký tự = 4 gói
 
 @pytest.fixture(scope="module")
 def address():
-    """Bật một bên nhận thật (UDP) ở cổng trống, ACK chậm 50 ms."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind(("127.0.0.1", 0))
+    """Bật một bên nhận thật (TCP) ở cổng trống, ACK chậm 50 ms."""
+    sock = socket.create_server(("127.0.0.1", 0))
     threading.Thread(target=serve, args=(sock, 50), daemon=True).start()
     return sock.getsockname()
 
@@ -58,6 +58,25 @@ def test_random_loss(address):
         assert received == MSG
 
 
+def test_tcp_stream_split_and_merged(address):
+    """TCP có thể cắt đôi hoặc gộp gói: bên nhận vẫn phải tách đúng."""
+    with socket.create_connection(address, timeout=2) as sock:
+        for part in (b'DATA|0|"Xi', b'n c"\nDATA|1|"hao"\nDA', b'TA|1|"hao"\nEND\n'):
+            sock.sendall(part)
+            time.sleep(0.02)
+        with sock.makefile("r", encoding="utf-8", newline="\n") as lines:
+            replies = [next(lines).strip() for _ in range(4)]
+    assert sorted(replies) == ["ACK|0|NEW", "ACK|1|DUP", "ACK|1|NEW", "TEXT|Xin chao"]
+
+
+def test_receiver_not_running(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        closed = s.getsockname()            # cổng này sẽ đóng ngay sau đây
+    monkeypatch.setattr(web, "RECEIVER", closed)
+    r = TestClient(web.app).post("/api/run", json={"message": MSG})
+    assert r.status_code == 503
+
+
 def test_web_api(address, monkeypatch):
     monkeypatch.setattr(web, "RECEIVER", address)
     client = TestClient(web.app)
@@ -66,3 +85,4 @@ def test_web_api(address, monkeypatch):
     r = client.post("/api/run", json={"message": MSG, "scenario": "ack"}).json()
     assert r["correct"] and r["packets"] == 4 and r["retransmissions"] == 1
     assert client.post("/api/run", json={"message": ""}).status_code == 422
+    assert client.post("/api/run", json={"message": "a\nb"}).status_code == 422
