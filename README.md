@@ -15,12 +15,7 @@ Mini project học phần Mạng máy tính, đề tài T1 (ACK và truyền l�
 
 ## Kiến trúc
 
-```mermaid
-flowchart LR
-  B[Trình duyệt] -- "HTTP, TCP 8000" --> S["sender: trang web + bên gửi"]
-  S -- "DATA, TCP 9000" --> R["receiver: bên nhận"]
-  R -- "ACK, TCP" --> S
-```
+![Kiến trúc chương trình](docs/kien-truc.png)
 
 Mỗi lần nhấn **Gửi**, bên gửi mở một kết nối TCP tới bên nhận, gửi hết các gói rồi đóng kết nối. TCP là luồng byte, không giữ ranh giới giữa các gói, nên mỗi gói của bài kết thúc bằng ký tự xuống dòng.
 
